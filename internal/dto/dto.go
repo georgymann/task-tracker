@@ -9,14 +9,14 @@ const (
 )
 
 type Task struct {
-	ID          int
-	Title       string
-	Description string
-	IsCompleted bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Priority    int
-	Status      Status
+	ID          int       `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	IsCompleted bool      `json:"is_completed"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	Priority    int       `json:"priority"`
+	Status      Status    `json:"status"`
 }
 
 type Status = string

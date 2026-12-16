@@ -2,10 +2,11 @@ package storage
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"task-tracker/internal/dto"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -32,15 +33,40 @@ func (s *PostgresStorage) CreateTask(ctx context.Context, task dto.Task) (dto.Ta
 	return task, err
 }
 
-func (s *PostgresStorage) GetTask(ctx context.Context, id int) (dto.Task, error) {
-	var task dto.Task
-	query := `SELECT id, title, description, is_completed, created_at, updated_at, priority, status
-		FROM tasks WHERE id = $1`
+const selectTasks = `SELECT id, title, description, is_completed, created_at, updated_at, priority, status
+	FROM tasks`
 
-	err := s.pool.QueryRow(ctx, query, id).Scan(
-		&task.ID, &task.Title, &task.Description, &task.IsCompleted,
+func scanTask(row pgx.Row) (dto.Task, error) {
+	var task dto.Task
+	err := row.Scan(&task.ID, &task.Title, &task.Description, &task.IsCompleted,
 		&task.CreatedAt, &task.UpdatedAt, &task.Priority, &task.Status)
 	return task, err
+}
+
+func (s *PostgresStorage) GetTask(ctx context.Context, id int) (dto.Task, error) {
+	task, err := scanTask(s.pool.QueryRow(ctx, selectTasks+" WHERE id = $1", id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dto.Task{}, ErrTaskNotFound
+	}
+	return task, err
+}
+
+func (s *PostgresStorage) ListTasks(ctx context.Context) ([]dto.Task, error) {
+	rows, err := s.pool.Query(ctx, selectTasks+" ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	tasks := make([]dto.Task, 0)
+	for rows.Next() {
+		task, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, rows.Err()
 }
 
 func (s *PostgresStorage) UpdateTask(ctx context.Context, task dto.Task) error {
@@ -53,7 +79,7 @@ func (s *PostgresStorage) UpdateTask(ctx context.Context, task dto.Task) error {
 		return err
 	}
 	if result.RowsAffected() == 0 {
-		return fmt.Errorf("задача с ID %d не найдена", task.ID)
+		return ErrTaskNotFound
 	}
 	return nil
 }
@@ -64,7 +90,7 @@ func (s *PostgresStorage) DeleteTask(ctx context.Context, id int) error {
 		return err
 	}
 	if result.RowsAffected() == 0 {
-		return fmt.Errorf("задача с ID %d не найдена", id)
+		return ErrTaskNotFound
 	}
 	return nil
 }
